@@ -659,6 +659,9 @@
 
       const started = performance.now();
 
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 30000);
+
       try {
         const response = await fetch(API_URL, {
           method: "POST",
@@ -668,7 +671,8 @@
           body: JSON.stringify({
             question: question,
             history: state.history
-          })
+          }),
+          signal: controller.signal
         });
 
         const data = await response.json();
@@ -728,21 +732,24 @@
 
       } catch (error) {
         console.error(error);
+        const timedOut = error.name === "AbortError";
 
-        setAIStatus("NETWORK ERROR", "#ff315c");
-        el.networkStatus.textContent = "OFFLINE";
+        setAIStatus(timedOut ? "TIMEOUT" : "NETWORK ERROR", "#ff315c");
+        el.networkStatus.textContent = timedOut ? "TIMED OUT" : "OFFLINE";
         el.networkStatus.className = "error";
-        el.networkState.textContent = "OFFLINE";
+        el.networkState.textContent = "FAILED";
         el.networkState.className = "error";
-        el.commsState.textContent = "LINK FAILURE";
+        el.commsState.textContent = "REQUEST FAILED";
 
-        log(
-          "NETWORK ERROR: " +
-          error.message +
-          "\n\nCheck that Render says Live."
-        );
+        log(timedOut
+          ? "JARVIS: Request timed out. Please try again."
+          : "NETWORK ERROR: " + error.message + "\\n\\nCheck that Render says Live.");
       } finally {
+        clearTimeout(timeoutId);
         state.isThinking = false;
+        if (!state.isSpeaking) {
+          el.commsState.textContent = "AWAITING COMMAND";
+        }
       }
     }
 
