@@ -2,27 +2,44 @@ package com.shriyamsinha.jarvis;
 
 import android.Manifest;
 import android.app.Activity;
-import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
-import android.speech.RecognizerIntent;
+import android.speech.tts.TextToSpeech;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Toast;
 import java.util.ArrayList;
+import java.util.Locale;
 
 public class MainActivity extends Activity {
     private static final int PERMISSIONS = 41;
-    private static final int SPEECH = 42;
     private WebView web;
+    private TextToSpeech tts;
+    private boolean ttsReady = false;
+    private String pendingSpeech = null;
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         getWindow().setStatusBarColor(android.graphics.Color.rgb(1, 7, 17));
         getWindow().setNavigationBarColor(android.graphics.Color.rgb(1, 7, 17));
+
+        tts = new TextToSpeech(this, status -> {
+            if (status == TextToSpeech.SUCCESS) {
+                int language = tts.setLanguage(Locale.forLanguageTag("en-IN"));
+                tts.setSpeechRate(1.04f);
+                tts.setPitch(0.93f);
+                ttsReady = language != TextToSpeech.LANG_MISSING_DATA
+                        && language != TextToSpeech.LANG_NOT_SUPPORTED;
+                if (ttsReady && pendingSpeech != null) {
+                    speakNative(pendingSpeech);
+                    pendingSpeech = null;
+                }
+            }
+        });
+
         web = new WebView(this);
         web.setBackgroundColor(android.graphics.Color.rgb(1, 7, 17));
         WebSettings s = web.getSettings();
@@ -31,6 +48,7 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(true);
         s.setAllowContentAccess(true);
+        web.addJavascriptInterface(new VoiceBridge(), "JarvisVoice");
         web.setWebViewClient(new WebViewClient());
         web.setWebChromeClient(new WebChromeClient() {
             @Override public void onPermissionRequest(PermissionRequest request) {
@@ -55,9 +73,40 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/index.html");
     }
 
+    private class VoiceBridge {
+        @JavascriptInterface
+        public void speak(String text) {
+            if (text == null || text.trim().isEmpty()) return;
+            runOnUiThread(() -> {
+                if (ttsReady) speakNative(text);
+                else pendingSpeech = text;
+            });
+        }
+
+        @JavascriptInterface
+        public boolean isAvailable() {
+            return ttsReady;
+        }
+    }
+
+    private void speakNative(String text) {
+        if (tts != null && ttsReady) {
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "JARVIS_REPLY");
+        }
+    }
+
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
         if (code == PERMISSIONS && web != null) web.reload();
+    }
+
+    @Override public void onDestroy() {
+        if (tts != null) {
+            tts.stop();
+            tts.shutdown();
+        }
+        if (web != null) web.destroy();
+        super.onDestroy();
     }
 
     @Override public void onBackPressed() {

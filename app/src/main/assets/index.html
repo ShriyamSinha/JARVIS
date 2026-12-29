@@ -520,7 +520,20 @@
     }
 
     function speak(text) {
-      if (!("speechSynthesis" in window)) return;
+      // Android app: use the native TextToSpeech engine rather than
+      // relying on WebView browser speech synthesis.
+      if (window.JarvisVoice && typeof window.JarvisVoice.speak === "function") {
+        window.JarvisVoice.speak(String(text));
+        el.voiceState.textContent = "TRANSMITTING";
+        el.voiceState.className = "ok";
+        return;
+      }
+
+      if (!("speechSynthesis" in window)) {
+        el.voiceState.textContent = "UNAVAILABLE";
+        el.voiceState.className = "warn";
+        return;
+      }
 
       speechSynthesis.cancel();
 
